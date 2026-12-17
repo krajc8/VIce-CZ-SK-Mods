@@ -1,6 +1,6 @@
 import { app, shell } from 'electron';
-import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { execFile, spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { compatOf } from '../shared/compat';
@@ -8,10 +8,12 @@ import { t } from '../shared/i18n';
 import type {
   ActionResult,
   CatalogMod,
+  DepIssue,
   InstallKind,
   InstallPlan,
   InstalledFile,
   InstalledMod,
+  InstallRule,
   Lang,
   PlanEntry,
   PortInfo,
@@ -19,7 +21,9 @@ import type {
   Progress,
   Settings,
 } from '../shared/types';
-import { classify, isArchive, pickAsset, targetBase } from './classify';
+import { findMod, knownPorts, libraryRules, loadCatalog } from './catalog';
+import { classify, isArchive, pickAsset, rootTarget, targetBase } from './classify';
+import { analyzeDeps, disabledByAuthor, installVcRedist, vcRedistPresent, type DepContext } from './deps';
 import {
   errorText,
   exists,
@@ -32,6 +36,7 @@ import {
   sha256File,
   stamp,
   str,
+  strList,
   walkFiles,
   writeJson,
 } from './fsutil';
@@ -40,7 +45,7 @@ import { toolsDir } from './settings';
 
 export type ProgressSink = (p: Progress) => void;
 
-const KINDS: readonly InstallKind[] = ['mods', 'plugins', 'scripts', 'root', 'tool', 'manual'];
+const KINDS: readonly InstallKind[] = ['mods', 'plugins', 'scripts', 'root', 'tool', 'script', 'manual'];
 const BACKUP_SUFFIX = '.vicemods-bak';
 
 // ---------- záznam nainštalovaných modov ----------
@@ -68,6 +73,8 @@ function parseInstalled(v: unknown): InstalledMod[] {
       installedAt: str(m['installedAt']),
       files,
       toolDir: str(m['toolDir']),
+      uninstallCmd: strList(m['uninstallCmd']),
+      uninstallOk: Array.isArray(m['uninstallOk']) ? m['uninstallOk'].filter((x): x is number => Number.isInteger(x)) : [0],
     });
   }
   return out;
@@ -132,6 +139,8 @@ interface PendingPlan {
   files: string[];
   port: PortInfo;
   createdAt: number;
+  taskId: string;
+  rule: InstallRule | null;
 }
 
 const pending = new Map<string, PendingPlan>();
@@ -219,17 +228,29 @@ export async function planInstall(
     }
   }
 
-  const c = classify(all, mod.body, mod.rule?.kind ?? null, port);
+  // oficiálny inštalátor modu (len podľa pravidla z repozitára): súbory rozmiestni on sám
+  const rule = mod.rule;
+  let script = '';
+  if (rule?.kind === 'script') {
+    const file = rule.script[0] ?? '';
+    const abs = path.join(root, ...file.split('/'));
+    if (!file || !isInside(root, abs) || !exists(abs)) {
+      await fs.rm(work, { recursive: true, force: true }).catch(() => undefined);
+      return { ok: false, message: t(L, 'errNoInstaller', { file }) };
+    }
+    script = [file, ...rule.script.slice(1).map((a) => a.replace('{port}', port.dir))].join(' ');
+  }
+  const c = rule?.kind === 'script' ? { kind: 'script' as const, subdir: '', files: [] } : classify(all, mod.body, rule?.kind ?? null, port);
   const subdir = mod.rule?.subdir || c.subdir;
   const installed = (await listInstalled()).find((m) => m.id === mod.id && samePort(m.port, port.dir));
   const owned = new Set((installed?.files ?? []).map((f) => f.path.toLowerCase()));
   const toolTarget = path.join(toolsDir(s), safeName(mod.id));
-  const base = c.kind === 'tool' ? toolTarget : c.kind === 'manual' ? '' : targetBase(c.kind, port, subdir);
+  const base = c.kind === 'tool' ? toolTarget : c.kind === 'manual' ? '' : c.kind === 'script' ? port.dir : targetBase(c.kind, port, subdir);
   const entries: PlanEntry[] =
-    c.kind === 'manual'
+    c.kind === 'manual' || c.kind === 'script'
       ? []
       : c.files.map((f) => {
-          const to = path.join(base, ...f.split('/'));
+          const to = c.kind === 'root' && !subdir ? rootTarget(f, port) : path.join(base, ...f.split('/'));
           return { from: f, to, overwrite: exists(to) && !owned.has(to.toLowerCase()) && c.kind !== 'tool' };
         });
 
@@ -239,6 +260,18 @@ export async function planInstall(
   else if (compat === 'unknown' && c.kind !== 'tool') warnings.push(t(L, 'warnUnknownCompat'));
   if (c.files.some((f) => /\.exe$/i.test(f))) warnings.push(t(L, 'warnExe'));
   if (mod.rule?.note) warnings.push(t(L, 'warnRule', { note: mod.rule.note }));
+  const absFiles = c.files.map((f) => path.join(root, ...f.split('/')));
+  if (await disabledByAuthor(absFiles)) warnings.push(t(L, 'warnDisabledByAuthor'));
+
+  let deps: DepIssue[] = [];
+  if (c.kind !== 'manual' && c.kind !== 'script') {
+    try {
+      const targets = [...new Set(entries.map((e) => path.dirname(e.to)))];
+      deps = await analyzeDeps(absFiles, targets, mod, await depContext(port, L, mod.id));
+    } catch {
+      deps = [];
+    }
+  }
 
   const plan: InstallPlan = {
     planId: randomUUID(),
@@ -252,9 +285,56 @@ export async function planInstall(
     warnings,
     downloadDir: path.dirname(dl),
     checksum: want ? 'verified' : 'none',
+    deps,
+    taskId,
+    script,
   };
-  pending.set(plan.planId, { plan, work, root, files: c.files, port, createdAt: Date.now() });
+  pending.set(plan.planId, { plan, work, root, files: c.files, port, createdAt: Date.now(), taskId, rule });
   return plan;
+}
+
+// ---------- oficiálny inštalátor modu ----------
+
+/** Dočasný priečinok s balíkom, z ktorého sa neskôr spustí aj odinštalovanie. */
+function installerDir(s: Settings, modId: string, portDir: string): string {
+  const tag = createHash('sha256').update(portDir.toLowerCase()).digest('hex').slice(0, 8);
+  return path.join(toolsDir(s), '_instalatory', `${safeName(modId)}-${tag}`);
+}
+
+/**
+ * Spustí inštalátor modu (.cmd/.bat/.ps1) bez otázok. Argumenty: {port} = priečinok portu.
+ * Vráti '' pri úspechu, inak koniec výstupu inštalátora.
+ */
+function runInstaller(dir: string, cmd: readonly string[], portDir: string, okExit: readonly number[]): Promise<string> {
+  const file = path.join(dir, ...(cmd[0] ?? '').split('/'));
+  if (!cmd[0] || !isInside(dir, file) || !exists(file)) return Promise.resolve(`? ${cmd[0] ?? ''}`);
+  const args = cmd.slice(1).map((a) => a.replace('{port}', portDir));
+  const q = (x: string): string => `"${x.replace(/"/g, '')}"`;
+  const isPs = /\.ps1$/i.test(file);
+  const exe = isPs ? 'powershell.exe' : (process.env['ComSpec'] ?? 'cmd.exe');
+  // cmd.exe: celý príkaz v úvodzovkách (/s), aby prešli cesty s medzerami
+  const line = isPs
+    ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file, ...args]
+    : ['/d', '/s', '/c', `"${[q(file), ...args.map(q)].join(' ')}"`];
+  return new Promise((resolve) => {
+    const child = execFile(
+      exe,
+      line,
+      { cwd: dir, windowsHide: true, windowsVerbatimArguments: !isPs, timeout: 10 * 60_000, maxBuffer: 16 * 1024 * 1024 },
+      (err, out, errOut) => {
+        const code = err ? (typeof err.code === 'number' ? err.code : -1) : 0;
+        if (okExit.includes(code)) return resolve('');
+        const tail = `${String(out)}\n${String(errOut)}`
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .slice(-4)
+          .join(' | ');
+        resolve(`exit ${code}${tail ? `: ${tail}` : ''}`);
+      },
+    );
+    child.stdin?.end();
+  });
 }
 
 // ---------- zápis a odinštalovanie ----------
@@ -279,6 +359,15 @@ async function pruneEmpty(dir: string, stop: string): Promise<void> {
 }
 
 async function removeRecord(rec: InstalledMod): Promise<void> {
+  if (rec.kind === 'script') {
+    // odinštaluje vlastný inštalátor modu (on vie, čo zapísal)
+    if (rec.uninstallCmd.length > 0 && rec.toolDir && exists(rec.toolDir)) {
+      const err = await runInstaller(rec.toolDir, rec.uninstallCmd, rec.port, rec.uninstallOk);
+      if (err) throw new Error(err);
+    }
+    if (rec.toolDir && exists(rec.toolDir)) await fs.rm(rec.toolDir, { recursive: true, force: true });
+    return;
+  }
   if (rec.kind === 'tool') {
     if (rec.toolDir && exists(rec.toolDir)) await fs.rm(rec.toolDir, { recursive: true, force: true });
     return;
@@ -290,7 +379,75 @@ async function removeRecord(rec: InstalledMod): Promise<void> {
   }
 }
 
-export async function applyPlan(planId: string, s: Settings): Promise<ActionResult> {
+async function depContext(port: PortInfo, L: Lang, selfId: string): Promise<DepContext> {
+  const cat = await loadCatalog(L, false);
+  return {
+    port,
+    lang: L,
+    mods: cat.mods,
+    ports: cat.ports.length > 0 ? cat.ports : knownPorts(),
+    libs: libraryRules(),
+    installed: await listInstalled(),
+    selfId,
+  };
+}
+
+interface DepResult {
+  ok: boolean;
+  /** Čo sa doinštalovalo (mená pre správu). */
+  done: string[];
+  message: string;
+}
+
+/**
+ * Doinštaluje to, čo modu chýba a dá sa získať automaticky: Visual C++ runtime a potrebné mody.
+ * `chain` chráni pred cyklom (mod A potrebuje B, B potrebuje A).
+ */
+async function resolveDeps(
+  issues: readonly DepIssue[],
+  port: PortInfo,
+  s: Settings,
+  taskId: string,
+  sink: ProgressSink,
+  chain: readonly string[],
+): Promise<DepResult> {
+  const L = s.lang;
+  const done: string[] = [];
+  const auto = issues.filter((i) => i.state === 'auto');
+  if (auto.some((i) => i.source === 'vcredist') && !vcRedistPresent()) {
+    const msg = t(L, 'depVcInstalling');
+    sink({ taskId, message: msg, received: 0, total: 0 });
+    const err = await installVcRedist(path.join(workRoot(), `vcredist-${stamp()}`), L, (received, total) =>
+      sink({ taskId, message: msg, received, total }),
+    );
+    if (err) return { ok: false, done, message: err };
+    done.push('Microsoft Visual C++ Redistributable');
+  }
+  const modIds = [...new Set(auto.filter((i) => i.source === 'mod' && i.modId).map((i) => i.modId))];
+  for (const id of modIds) {
+    if (chain.includes(id)) continue;
+    const dep = await findMod(L, id);
+    if (!dep) return { ok: false, done, message: t(L, 'depModFailed', { name: id, e: '?' }) };
+    sink({ taskId, message: t(L, 'depModInstalling', { name: dep.name }), received: 0, total: 0 });
+    const plan = await planInstall(dep, port, s, knownPorts(), taskId, sink);
+    if (!isPlan(plan)) return { ok: false, done, message: t(L, 'depModFailed', { name: dep.name, e: plan.message }) };
+    if (plan.kind === 'manual' || plan.kind === 'tool') {
+      await dropPlan(plan.planId);
+      return { ok: false, done, message: t(L, 'depModManual', { name: dep.name }) };
+    }
+    const r = await applyPlanInner(plan.planId, s, sink, [...chain, id]);
+    if (!r.ok) return { ok: false, done, message: t(L, 'depModFailed', { name: dep.name, e: r.message }) };
+    done.push(dep.name);
+  }
+  return { ok: true, done, message: '' };
+}
+
+export async function applyPlan(planId: string, s: Settings, sink: ProgressSink = () => undefined): Promise<ActionResult> {
+  const p = pending.get(planId);
+  return applyPlanInner(planId, s, sink, p ? [p.plan.modId] : []);
+}
+
+async function applyPlanInner(planId: string, s: Settings, sink: ProgressSink, chain: readonly string[]): Promise<ActionResult> {
   const L = s.lang;
   const p = pending.get(planId);
   if (!p) return { ok: false, message: t(L, 'errPlanGone') };
@@ -305,9 +462,45 @@ export async function applyPlan(planId: string, s: Settings): Promise<ActionResu
     return { ok: true, message: t(L, 'doneManual') };
   }
   if (plan.kind !== 'tool' && (await gameRunning(port))) return { ok: false, message: t(L, 'gameRunning') };
+  // najprv knižnice a potrebné mody – bez nich by sa mod nenačítal
+  const deps = await resolveDeps(plan.deps, port, s, p.taskId, sink, chain);
+  if (!deps.ok) return { ok: false, message: t(L, 'depAbort', { e: deps.message }) };
+  const extra = deps.done.length > 0 ? ` ${t(L, 'depDone', { list: deps.done.join(', ') })}` : '';
   const list = await listInstalled();
   const prevIdx = list.findIndex((m) => m.id === plan.modId && samePort(m.port, port.dir));
   const prev = prevIdx >= 0 ? list[prevIdx] : undefined;
+  if (plan.kind === 'script') {
+    const rule = p.rule;
+    if (!rule) return { ok: false, message: t(L, 'errPlanGone') };
+    // balík sa ponechá – z neho sa neskôr spustí aj odinštalovanie
+    const keep = installerDir(s, plan.modId, port.dir);
+    try {
+      sink({ taskId: p.taskId, message: t(L, 'runningInstaller', { name: plan.modName }), received: 0, total: 0 });
+      await fs.rm(keep, { recursive: true, force: true });
+      await fs.mkdir(path.dirname(keep), { recursive: true });
+      await fs.cp(p.root, keep, { recursive: true });
+      const err = await runInstaller(keep, rule.script, port.dir, rule.okExit);
+      if (err) return { ok: false, message: t(L, 'errInstaller', { e: err }) };
+      if (prevIdx >= 0) list.splice(prevIdx, 1);
+      list.push({
+        id: plan.modId,
+        name: plan.modName,
+        version: plan.version,
+        kind: 'script',
+        port: port.dir,
+        installedAt: new Date().toISOString(),
+        files: [],
+        toolDir: keep,
+        uninstallCmd: rule.uninstall,
+        uninstallOk: rule.okExit,
+      });
+      await saveInstalled(list);
+      await dropPlan(planId);
+      return { ok: true, message: t(L, 'doneInstall', { name: plan.modName }) + extra };
+    } catch (e) {
+      return { ok: false, message: t(L, 'errInstall', { e: errorText(e) }) };
+    }
+  }
   try {
     if (prev) {
       await removeRecord(prev);
@@ -335,10 +528,12 @@ export async function applyPlan(planId: string, s: Settings): Promise<ActionResu
       installedAt: new Date().toISOString(),
       files,
       toolDir: plan.kind === 'tool' ? plan.targetDir : '',
+      uninstallCmd: [],
+      uninstallOk: [0],
     });
     await saveInstalled(list);
     await dropPlan(planId);
-    return { ok: true, message: t(L, 'doneInstall', { name: plan.modName }) };
+    return { ok: true, message: t(L, 'doneInstall', { name: plan.modName }) + extra };
   } catch (e) {
     await saveInstalled(list).catch(() => undefined);
     return { ok: false, message: t(L, 'errInstall', { e: errorText(e) }) };
@@ -359,6 +554,39 @@ export async function uninstall(modId: string, portDir: string, port: PortInfo |
   } catch (e) {
     return { ok: false, message: t(L, 'errInstall', { e: errorText(e) }) };
   }
+}
+
+async function depsOfInstalled(modId: string, port: PortInfo, L: Lang): Promise<DepIssue[]> {
+  const rec = (await listInstalled()).find((m) => m.id === modId && samePort(m.port, port.dir));
+  if (!rec || rec.kind === 'tool' || rec.kind === 'manual') return [];
+  const files = rec.files.map((f) => f.path).filter((f) => exists(f));
+  const mod = await findMod(L, modId);
+  return analyzeDeps(files, [...new Set(files.map((f) => path.dirname(f)))], mod, await depContext(port, L, modId));
+}
+
+/** Čo chýba už nainštalovanému modu. */
+export async function checkDeps(modId: string, port: PortInfo | null, L: Lang): Promise<DepIssue[]> {
+  if (!port) return [];
+  try {
+    return await depsOfInstalled(modId, port, L);
+  } catch {
+    return [];
+  }
+}
+
+/** Doinštaluje to, čo nainštalovanému modu chýba. */
+export async function fixDeps(modId: string, port: PortInfo | null, s: Settings, taskId: string, sink: ProgressSink): Promise<ActionResult> {
+  const L = s.lang;
+  if (!port) return { ok: false, message: t(L, 'warnNoPort') };
+  if (await gameRunning(port)) return { ok: false, message: t(L, 'gameRunning') };
+  const issues = await depsOfInstalled(modId, port, L);
+  const missing = issues.filter((i) => i.state === 'missing');
+  const r = await resolveDeps(issues, port, s, taskId, sink, [modId]);
+  if (!r.ok) return { ok: false, message: r.message };
+  const parts: string[] = [];
+  if (r.done.length > 0) parts.push(t(L, 'depDone', { list: r.done.join(', ') }));
+  if (missing.length > 0) parts.push(t(L, 'depStillMissing', { list: missing.map((i) => i.name).join(', ') }));
+  return { ok: missing.length === 0, message: parts.join(' ') || t(L, 'depNothing') };
 }
 
 /** Spustí samostatný program (launcher, trainer) nainštalovaný ako 'tool'. */

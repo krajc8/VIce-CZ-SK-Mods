@@ -7,6 +7,7 @@ import type {
   CatalogMod,
   Compat,
   CzechInfo,
+  DepIssue,
   InstallPlan,
   InstalledMod,
   Lang,
@@ -410,9 +411,37 @@ function portsTable(mod: CatalogMod): HTMLElement {
       );
     }
     if (inst && inst.kind !== 'tool') row.append(button(tr('uninstall'), 'danger small', () => doUninstall(mod, inst)));
+    if (inst && inst.kind !== 'tool' && inst.kind !== 'manual') void installedDeps(mod, p, g, row);
     wrap.append(row);
   }
   return wrap;
+}
+
+/** Nainštalovaný mod: chýbajú mu knižnice? Ak sa dajú doinštalovať, pridá tlačidlo. */
+async function installedDeps(mod: CatalogMod, p: PortInfo, info: HTMLElement, row: HTMLElement): Promise<void> {
+  const issues = await api.checkDeps(mod.id, p.dir);
+  if (issues.length === 0 || state.openMod !== mod.id || !row.isConnected) return;
+  const warn = el('div', 'note bad small', tr('depInstalledWarn', { list: issues.map((i) => i.name).join(', ') }));
+  info.append(warn);
+  for (const i of issues.filter((x) => x.state === 'missing' && x.note)) info.append(el('div', 'muted small', `${i.name}: ${i.note}`));
+  if (!issues.some((i) => i.state === 'auto')) return;
+  const fix = button(tr('depFix'), 'small', async () => {
+    if (state.busy) return;
+    state.busy = true;
+    fix.disabled = true;
+    const taskId = `deps-${Date.now()}`;
+    const label = el('div', 'muted small', tr('loading'));
+    label.dataset['task'] = taskId;
+    info.append(label, progressBar(taskId));
+    try {
+      result(await api.fixDeps(mod.id, p.dir, taskId));
+      await refreshInstalled();
+    } finally {
+      progressBars.delete(taskId);
+      state.busy = false;
+    }
+  });
+  row.append(fix);
 }
 
 function openDetail(modId: string): void {
@@ -553,8 +582,11 @@ function showPlan(plan: InstallPlan): void {
   panel.append(el('div', 'muted', `${plan.assetName} · ${tr(`kind_${plan.kind}`)}`));
   panel.append(el('div', `note ${plan.checksum === 'verified' ? 'ok' : 'warn'}`, tr(plan.checksum === 'verified' ? 'checksumOk' : 'checksumNone')));
   for (const w of plan.warnings) panel.append(el('div', 'note warn', w));
+  if (plan.kind !== 'manual' && plan.kind !== 'script') panel.append(depsBox(plan.deps));
   if (plan.kind === 'manual') {
     panel.append(el('p', '', tr('planManual')));
+  } else if (plan.kind === 'script') {
+    panel.append(el('p', '', tr('planScript')), el('div', 'note path', plan.script));
   } else {
     if (plan.kind === 'tool') panel.append(el('p', '', tr('planTool', { dir: plan.targetDir })));
     panel.append(el('p', '', tr('planFiles', { n: plan.entries.length })));
@@ -573,21 +605,56 @@ function showPlan(plan: InstallPlan): void {
     if (plan.entries.length > 400) panel.append(el('div', 'muted', `… +${plan.entries.length - 400}`));
   }
   const actions = el('div', 'actions');
-  const ok = button(plan.kind === 'manual' ? tr('openFolder') : tr('planConfirm'), '', async () => {
-    ok.disabled = true;
-    const r = await api.applyPlan(plan.planId);
+  const hasAuto = plan.deps.some((d) => d.state === 'auto');
+  const label = plan.kind === 'manual' ? tr('openFolder') : hasAuto ? tr('depConfirmAuto') : tr('planConfirm');
+  const cancel = button(tr('cancel'), 'ghost', async () => {
     closeModal();
-    result(r);
-    await refreshInstalled();
+    await api.cancelPlan(plan.planId);
   });
-  actions.append(
-    ok,
-    button(tr('cancel'), 'ghost', async () => {
+  const ok = button(label, '', async () => {
+    ok.disabled = true;
+    cancel.disabled = true;
+    // priebeh doinštalovania knižníc a potrebných modov
+    const status = el('div', 'muted', tr('loading'));
+    status.dataset['task'] = plan.taskId;
+    actions.before(status, progressBar(plan.taskId));
+    try {
+      const r = await api.applyPlan(plan.planId);
       closeModal();
-      await api.cancelPlan(plan.planId);
-    }),
-  );
+      result(r);
+      await refreshInstalled();
+    } finally {
+      progressBars.delete(plan.taskId);
+    }
+  });
+  actions.append(ok, cancel);
   panel.append(actions);
+}
+
+/** Popis jednej chýbajúcej knižnice alebo potrebného modu. */
+function depLine(d: DepIssue): HTMLElement {
+  const row = el('div', `dep ${d.state}`);
+  const name = d.source === 'vcredist' ? `${d.name} – ${tr('depVcName')}` : d.name;
+  const head = el('div', 'dep-head');
+  head.append(el('span', `pbadge ${d.state === 'auto' ? 'verified' : 'failed'}`, d.state === 'auto' ? '⬇' : '✗'), el('b', '', name));
+  head.append(el('span', `tag ${d.state === 'auto' ? 'verified' : 'failed'}`, tr(d.state === 'auto' ? 'depAuto' : 'depMissing')));
+  row.append(head);
+  if (d.source === 'mod' && d.modName && d.modName !== d.name) row.append(el('div', 'muted small', tr('depViaMod', { name: d.modName })));
+  if (d.neededBy.length > 0) row.append(el('div', 'muted small', tr('depNeededBy', { list: d.neededBy.join(', ') })));
+  if (d.note) row.append(el('div', 'small', d.note));
+  return row;
+}
+
+function depsBox(deps: readonly DepIssue[]): HTMLElement {
+  const box = el('div', 'deps-box');
+  box.append(el('h3', '', tr('depTitle')));
+  if (deps.length === 0) {
+    box.append(el('div', 'note ok', tr('depAllOk')));
+    return box;
+  }
+  for (const d of deps) box.append(depLine(d));
+  if (deps.some((d) => d.state === 'missing')) box.append(el('div', 'note bad', tr('depMissingWarn')));
+  return box;
 }
 
 async function doUninstall(mod: CatalogMod, inst: InstalledMod): Promise<void> {

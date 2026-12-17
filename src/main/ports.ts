@@ -91,6 +91,8 @@ export async function detectPort(dir: string, s: Settings, known: readonly PortR
   const buildKey = override?.buildKey || match?.key || FAMILY_DEFAULT_KEY[family];
   const ref = known.find((p) => p.key === buildKey);
   const modsDir = override?.modsDir || defaultModsDir(dir, family);
+  // ASI loadery (VISE, ViceASI) hľadajú plugins/ a scripts/ vedľa .exe portu (Larp: bin\plugins)
+  const exeDir = exe ? path.dirname(path.resolve(dir, exe)) : dir;
   return {
     dir,
     name: folderName,
@@ -99,8 +101,8 @@ export async function detectPort(dir: string, s: Settings, known: readonly PortR
     buildName: ref?.name ?? (buildKey || ''),
     exe: exe ? path.join(dir, exe) : '',
     modsDir,
-    pluginsDir: path.join(dir, 'plugins'),
-    scriptsDir: path.join(dir, 'scripts'),
+    pluginsDir: path.join(exeDir, 'plugins'),
+    scriptsDir: path.join(exeDir, 'scripts'),
     custom: override !== undefined,
     unknown: !detected && !match && !override,
   };

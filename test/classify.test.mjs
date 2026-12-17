@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { classify, pickAsset, targetBase, usefulFiles } = require('../dist/main/classify.js');
+const { classify, pickAsset, rootTarget, targetBase, usefulFiles } = require('../dist/main/classify.js');
 const { compatOf, familyOf, compareVersions } = require('../dist/shared/compat.js');
 
 const port = (family, dir = 'C:\\Ports\\vodka', exe = 'vodka.exe') => ({
@@ -95,4 +95,14 @@ test('rodina portu a kompatibilita', () => {
   assert.equal(compatOf(bad, { buildKey: 'cnf', family: 'larp' }, ports), 'failed');
   assert.ok(compareVersions('v1.10.0', 'v1.9.9') > 0);
   assert.equal(compareVersions('1.0', 'v1.0.0'), 0);
+});
+
+test('rootTarget: mods/plugins/scripts z balíka idú tam, kde ich port hľadá', () => {
+  const dir = 'C:\Ports\Larp';
+  const larp = { ...port('larp', dir, 'bin\larp.exe'), pluginsDir: path.join(dir, 'bin', 'plugins'), scriptsDir: path.join(dir, 'bin', 'scripts') };
+  assert.equal(rootTarget('plugins/x.asi', larp), path.join(dir, 'bin', 'plugins', 'x.asi'));
+  assert.equal(rootTarget('scripts/a/b.luau', larp), path.join(dir, 'bin', 'scripts', 'a', 'b.luau'));
+  assert.equal(rootTarget('mods/M.asi', larp), path.join(dir, 'mods', 'M.asi'));
+  assert.equal(rootTarget('xinput1_4.dll', larp), path.join(dir, 'xinput1_4.dll'));
+  assert.equal(rootTarget('plugins', larp), path.join(dir, 'plugins'));
 });

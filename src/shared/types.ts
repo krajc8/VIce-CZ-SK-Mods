@@ -12,6 +12,7 @@ export type InstallKind =
   | 'scripts' // do priečinka scripts portu
   | 'root' // balík má vlastné priečinky (mods/, plugins/…) – zlúči sa s koreňom portu
   | 'tool' // samostatný program (launcher, trainer) – rozbalí sa do vlastného priečinka
+  | 'script' // oficiálny inštalátor modu (len podľa rules.json) – spustí sa bez otázok
   | 'manual'; // automaticky sa nedá – stiahne sa a ukáže návod
 
 export interface ActionResult {
@@ -111,6 +112,8 @@ export interface CatalogMod {
   listedAt: number;
   /** Pravidlo inštalácie z repozitára (null = automatické rozpoznanie). */
   rule: InstallRule | null;
+  /** Mody, ktoré tento mod potrebuje (z rules.json); „a|b“ = stačí jeden z nich. */
+  requires: string[];
 }
 
 export interface InstallRule {
@@ -120,6 +123,12 @@ export interface InstallRule {
   /** Podpriečinok v cieľovom priečinku. */
   subdir: string;
   note: string;
+  /** Pri kind = 'script': oficiálny inštalátor modu a jeho argumenty ({port} = priečinok portu). */
+  script: string[];
+  /** Pri kind = 'script': príkaz na odinštalovanie (ten istý inštalátor s inými argumentmi). */
+  uninstall: string[];
+  /** Návratové kódy inštalátora, ktoré znamenajú úspech (predvolene 0). */
+  okExit: number[];
 }
 
 export interface Catalog {
@@ -129,6 +138,28 @@ export interface Catalog {
   categories: string[];
   translationsUpdated: string;
   error: string;
+}
+
+/** Odkiaľ sa chýbajúca knižnica dá získať. */
+export type DepSource =
+  | 'vcredist' // Microsoft Visual C++ Redistributable – program ho stiahne a nainštaluje
+  | 'mod' // dodáva ju iný mod (VISE, Kerosene…) – program ho nainštaluje do toho istého portu
+  | 'host' // musí ju dodať samotný port (napr. imgui.dll pre ModSDK) – doinštalovať sa nedá
+  | 'unknown'; // neznáma knižnica
+
+/** Chýbajúca knižnica alebo potrebný mod. */
+export interface DepIssue {
+  /** Meno knižnice (imgui.dll) alebo potrebného modu. */
+  name: string;
+  /** Súbory modu, ktoré ju potrebujú. */
+  neededBy: string[];
+  /** auto = program ju doinštaluje sám; missing = automaticky sa nedá. */
+  state: 'auto' | 'missing';
+  source: DepSource;
+  /** Pri source = 'mod': mod, ktorý sa doinštaluje. */
+  modId: string;
+  modName: string;
+  note: string;
 }
 
 export interface PlanEntry {
@@ -153,6 +184,12 @@ export interface InstallPlan {
   /** Pri 'manual' – priečinok so stiahnutými súbormi. */
   downloadDir: string;
   checksum: 'verified' | 'none';
+  /** Pri kind = 'script': príkaz, ktorý sa spustí (na zobrazenie). */
+  script: string;
+  /** Chýbajúce knižnice a mody, ktoré mod potrebuje. */
+  deps: DepIssue[];
+  /** Úloha pre priebeh sťahovania počas inštalácie (knižnice, potrebné mody). */
+  taskId: string;
 }
 
 export interface InstalledFile {
@@ -170,6 +207,9 @@ export interface InstalledMod {
   installedAt: string;
   files: InstalledFile[];
   toolDir: string;
+  /** Pri kind = 'script': príkaz na odinštalovanie (relatívne k toolDir) a kódy úspechu. */
+  uninstallCmd: string[];
+  uninstallOk: number[];
 }
 
 export type CzechState = 'none' | 'current' | 'outdated' | 'disabled' | 'foreign' | 'unsupported';
@@ -227,6 +267,10 @@ export interface ModsApi {
   applyPlan(planId: string): Promise<ActionResult>;
   cancelPlan(planId: string): Promise<void>;
   uninstall(modId: string, port: string): Promise<ActionResult>;
+  /** Chýbajúce knižnice nainštalovaného modu v danom porte. */
+  checkDeps(modId: string, port: string): Promise<DepIssue[]>;
+  /** Doinštaluje knižnice a mody, ktoré nainštalovanému modu chýbajú. */
+  fixDeps(modId: string, port: string, taskId: string): Promise<ActionResult>;
   czechInfo(force: boolean): Promise<CzechInfo>;
   czechStates(): Promise<PortCzech[]>;
   installCzech(port: string, taskId: string): Promise<ActionResult>;

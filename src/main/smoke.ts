@@ -4,7 +4,7 @@ import path from 'node:path';
 import { knownPorts, loadCatalog } from './catalog';
 import { czechInfo, czechState, disableCzech, installCzech } from './czech';
 import { exists } from './fsutil';
-import { applyPlan, cancelPlan, isPlan, listInstalled, planInstall, uninstall } from './modinstall';
+import { applyPlan, cancelPlan, checkDeps, isPlan, listInstalled, planInstall, uninstall } from './modinstall';
 import { scanPorts } from './ports';
 import { saveSettings } from './settings';
 
@@ -72,6 +72,53 @@ export async function runSmoke(win: BrowserWindow, root: string): Promise<void> 
         const u = await uninstall('vice-patch', pv.dir, pv, 'sk');
         check(u.ok && plan.entries.every((e) => !exists(e.to)), `odinštalácia: ${u.message}`);
         check(exists(pv.modsDir), 'priečinok mods ostal');
+      }
+    }
+
+    // závislosti: OpenVault potrebuje VISE – doinštaluje sa sám pred modom
+    const ov = catalog.mods.find((m) => m.id === 'openvault');
+    for (const port of ov ? [pv, pl] : []) {
+      if (!ov) break;
+      const tag = `[${port.family}]`;
+      const exeDir = path.dirname(port.exe);
+      const plan = await planInstall(ov, port, s, catalog.ports, 'smoke-deps', () => undefined);
+      if (!isPlan(plan)) {
+        check(false, `${tag} plán openvault: ${plan.message}`);
+        continue;
+      }
+      log(`${tag} závislosti openvault: ${plan.deps.map((d) => `${d.name}=${d.state}/${d.source}/${d.modId}`).join(', ') || '-'}`);
+      check(plan.deps.some((d) => d.state === 'auto' && d.modId === 'vise'), `${tag} openvault: VISE sa doinštaluje automaticky`);
+      check(plan.entries.every((e) => e.to.startsWith(path.join(exeDir, 'plugins'))), `${tag} pluginy idú vedľa .exe: ${path.relative(port.dir, plan.entries[0]?.to ?? '')}`);
+      const r = await applyPlan(plan.planId, s);
+      check(r.ok, `${tag} inštalácia openvault + VISE: ${r.message}`);
+      const list = await listInstalled();
+      const vise = list.find((m) => m.id === 'vise' && m.port === port.dir);
+      check(vise?.kind === 'script' && list.some((m) => m.id === 'openvault' && m.port === port.dir), `${tag} záznamy: VISE (inštalátor) aj OpenVault`);
+      check(exists(path.join(exeDir, 'vise_core.dll')) && exists(path.join(exeDir, 'xinput1_4.dll')), `${tag} vise_core.dll a xinput1_4.dll sú vedľa .exe`);
+      check(plan.entries.every((e) => exists(e.to)), `${tag} OpenVault je na disku`);
+      const again = await checkDeps('openvault', port, 'sk');
+      check(again.length === 0, `${tag} po inštalácii nič nechýba (${again.map((d) => d.name).join(', ') || '-'})`);
+      // ďalší plugin už VISE nežiada – je v porte
+      const p2 = await planInstall(ov, port, s, catalog.ports, 'smoke-deps', () => undefined);
+      if (isPlan(p2)) {
+        check(p2.deps.length === 0, `${tag} preinštalovanie: VISE sa už nežiada`);
+        await cancelPlan(p2.planId);
+      }
+      await uninstall('openvault', port.dir, port, 'sk');
+      const uv = await uninstall('vise', port.dir, port, 'sk');
+      check(uv.ok && !exists(path.join(exeDir, 'vise_core.dll')) && !exists(vise?.toolDir ?? ''), `${tag} odinštalácia VISE: ${uv.message}`);
+    }
+    // knižnica, ktorú musí dodať port (imgui.dll) – nedá sa doinštalovať, len upozorní
+    const speedo = catalog.mods.find((m) => m.id === 'lard-s-speedometer');
+    if (speedo) {
+      const plan = await planInstall(speedo, pl, s, catalog.ports, 'smoke-deps', () => undefined);
+      if (isPlan(plan)) {
+        log(`závislosti speedometer: ${plan.deps.map((d) => `${d.name}=${d.state}/${d.source}`).join(', ') || '-'}; varovania: ${plan.warnings.length}`);
+        check(plan.deps.some((d) => d.name === 'imgui.dll' && d.state === 'missing' && d.source === 'host'), 'speedometer: imgui.dll chýba (dodáva port)');
+        check(plan.warnings.some((w) => w.includes('enabled = false')), 'speedometer: upozornenie na vypnutú verziu');
+        await cancelPlan(plan.planId);
+      } else {
+        log(`plán speedometer: ${plan.message}`);
       }
     }
 

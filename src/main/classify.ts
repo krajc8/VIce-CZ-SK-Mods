@@ -119,6 +119,22 @@ export function classify(files: readonly string[], body: string, forced: Install
   return { kind: 'manual', subdir: '', files: [] };
 }
 
+/**
+ * Cieľ súboru z balíka s vlastnými priečinkami (druh 'root'): mods/, plugins/ a scripts/ idú tam,
+ * kde ich port naozaj hľadá (Larp: plugins a scripts vedľa bin\larp.exe), ostatné do koreňa portu.
+ */
+export function rootTarget(rel: string, port: PortInfo): string {
+  const parts = rel.split('/');
+  const first = (parts[0] ?? '').toLowerCase();
+  const rest = parts.slice(1);
+  if (rest.length > 0) {
+    if (first === 'mods') return path.join(port.modsDir, ...rest);
+    if (first === 'plugins') return path.join(port.pluginsDir, ...rest);
+    if (first === 'scripts') return path.join(port.scriptsDir, ...rest);
+  }
+  return path.join(port.dir, ...parts);
+}
+
 /** Cieľový priečinok podľa druhu inštalácie. */
 export function targetBase(kind: InstallKind, port: PortInfo, subdir: string): string {
   const root =

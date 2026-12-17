@@ -228,3 +228,11 @@ th { color: var(--muted); font-weight: 500; }
 .czprog-legend .dot.fixed { background: var(--ok); }
 .czprog-legend .dot.checked { background: var(--teal); opacity: 0.75; }
 .czprog-legend .dot.rest { background: rgba(255, 255, 255, 0.15); }
+.deps-box { margin: 10px 0; }
+.deps-box h3 { margin: 6px 0; font-size: 14px; }
+.dep { padding: 8px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); margin-bottom: 6px; }
+.dep.missing { border-color: rgba(255, 84, 112, 0.35); }
+.dep.auto { border-color: rgba(62, 232, 161, 0.3); }
+.dep-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dep .small, .prow .small { font-size: 12px; margin-top: 3px; }
+.note.small { padding: 4px 8px; margin: 4px 0; font-size: 12px; }

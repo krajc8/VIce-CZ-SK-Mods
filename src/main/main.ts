@@ -4,7 +4,7 @@ import type { ActionResult, AppInfo, PortCzech, PortInfo, Progress, Settings } f
 import { APP_REPO, findMod, knownPorts, loadCatalog } from './catalog';
 import { autoUpdateCzech, czechInfo, czechState, disableCzech, installCzech } from './czech';
 import { exists, isDir } from './fsutil';
-import { applyPlan, cancelPlan, cleanupWork, listInstalled, planInstall, runTool, uninstall } from './modinstall';
+import { applyPlan, cancelPlan, checkDeps, cleanupWork, fixDeps, listInstalled, planInstall, runTool, uninstall } from './modinstall';
 import { scanPorts } from './ports';
 import { appUpdateState, checkAppUpdate, installAppUpdate, onAppUpdate, startUpdateTimer } from './selfupdate';
 import { dataDir, isFirstRun, loadSettings, saveSettings } from './settings';
@@ -67,7 +67,13 @@ function registerIpc(): void {
     if (!mod) return { ok: false, message: modId } satisfies ActionResult;
     return planInstall(mod, await activePort(s), s, knownPorts(), taskId, progress);
   });
-  ipcMain.handle('mods:apply', async (_e, planId: string) => applyPlan(planId, await loadSettings()));
+  ipcMain.handle('mods:apply', async (_e, planId: string) => applyPlan(planId, await loadSettings(), progress));
+  ipcMain.handle('mods:deps', async (_e, modId: string, portDir: string) =>
+    checkDeps(modId, await portByDir(portDir), (await loadSettings()).lang),
+  );
+  ipcMain.handle('mods:fixDeps', async (_e, modId: string, portDir: string, taskId: string) =>
+    fixDeps(modId, await portByDir(portDir), await loadSettings(), taskId, progress),
+  );
   ipcMain.handle('mods:cancel', (_e, planId: string) => cancelPlan(planId));
   ipcMain.handle('mods:uninstall', async (_e, modId: string, portDir: string) => {
     const s = await loadSettings();
