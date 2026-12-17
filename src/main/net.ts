@@ -40,6 +40,10 @@ export interface RemoteAsset {
 export interface RemoteRelease {
   tag: string;
   assets: RemoteAsset[];
+  /** Popis vydania (Markdown), ak ho zdroj poskytuje. */
+  notes?: string;
+  /** Dátum zverejnenia (ISO), ak ho zdroj poskytuje. */
+  published?: string;
 }
 
 async function githubApi(url: string): Promise<Response> {
@@ -66,7 +70,12 @@ function parseGithubRelease(v: unknown): RemoteRelease | null {
       sha256: digest.startsWith('sha256:') ? digest.slice(7).toLowerCase() : '',
     });
   }
-  return { tag: str(v['tag_name']), assets: assets.filter((a) => a.name && a.url) };
+  return {
+    tag: str(v['tag_name']),
+    assets: assets.filter((a) => a.name && a.url),
+    notes: str(v['body']),
+    published: str(v['published_at']),
+  };
 }
 
 /** Vydanie bez API (pri vyčerpanom limite): značka z presmerovania, súbory zo stránky expanded_assets. */

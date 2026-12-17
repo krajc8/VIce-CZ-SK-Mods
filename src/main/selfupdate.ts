@@ -23,6 +23,9 @@ let state: AppUpdate = {
   url: `https://github.com/${APP_REPO}/releases`,
   percent: 0,
   message: '',
+  published: '',
+  checkedAt: 0,
+  hasInstaller: false,
 };
 let asset: RemoteAsset | null = null;
 let installer = '';
@@ -48,21 +51,20 @@ async function doCheck(): Promise<AppUpdate> {
   set({ phase: 'checking', message: '' });
   try {
     const rel = await githubRelease(APP_REPO, '');
-    if (!rel || !/^v?\d+\.\d+/.test(rel.tag)) return set({ phase: 'unpublished' });
+    const checkedAt = Date.now();
+    if (!rel || !/^v?\d+\.\d+/.test(rel.tag)) return set({ phase: 'unpublished', checkedAt });
     const latest = rel.tag.replace(/^v/i, '');
+    const url = `https://github.com/${APP_REPO}/releases/tag/${encodeURIComponent(rel.tag)}`;
+    const notes = (rel.notes ?? '').trim().slice(0, 4000);
+    const published = rel.published ?? '';
     if (compareVersions(latest, state.current) <= 0) {
       asset = null;
-      return set({ phase: 'current', latest });
+      return set({ phase: 'current', latest, url, notes, published, checkedAt, hasInstaller: false });
     }
     asset = rel.assets.find((a) => /setup.*\.exe$/i.test(a.name)) ?? rel.assets.find((a) => /\.exe$/i.test(a.name)) ?? null;
-    return set({
-      phase: 'available',
-      latest,
-      url: `https://github.com/${APP_REPO}/releases/tag/${encodeURIComponent(rel.tag)}`,
-      percent: 0,
-    });
+    return set({ phase: 'available', latest, url, notes, published, checkedAt, hasInstaller: asset !== null, percent: 0 });
   } catch (e) {
-    return set({ phase: 'error', message: errorText(e) });
+    return set({ phase: 'error', message: errorText(e), checkedAt: Date.now() });
   }
 }
 

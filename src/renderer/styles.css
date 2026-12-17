@@ -236,3 +236,6 @@ th { color: var(--muted); font-weight: 500; }
 .dep-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .dep .small, .prow .small { font-size: 12px; margin-top: 3px; }
 .note.small { padding: 4px 8px; margin: 4px 0; font-size: 12px; }
+.update-box { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.update-notes { max-height: 260px; overflow: auto; padding: 8px 12px; background: var(--panel); border-radius: 8px; margin-top: 6px; }
+.banner .update-bar { width: 220px; margin-top: 0; }

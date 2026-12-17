@@ -69,7 +69,13 @@ interface State {
   openMod: string;
   busy: boolean;
   version: string;
+  /** Posledný známy stav aktualizácie programu. */
+  update: AppUpdate | null;
+  /** Verzia, ktorej pás používateľ skryl tlačidlom „Neskôr“ (len do reštartu programu). */
+  updateDismissed: string;
 }
+
+const REPO = 'krajc8/VIce-CZ-SK-Mods';
 
 const state: State = {
   settings: { lang: 'sk', gameDir: '', portRoots: [], activePort: '', portOverrides: {}, czechAutoUpdate: true, toolsDir: '' },
@@ -87,6 +93,8 @@ const state: State = {
   openMod: '',
   busy: false,
   version: '',
+  update: null,
+  updateDismissed: '',
 };
 
 // ---------- pomocné ----------
@@ -896,6 +904,8 @@ function renderSettings(): void {
       renderSettings();
     }),
   );
+
+  box.append(updateSection());
 }
 
 // ---------- hlavička, jazyk, aktualizácia programu ----------
@@ -943,20 +953,126 @@ function showTab(tab: State['tab']): void {
 }
 
 function renderUpdate(u: AppUpdate): void {
+  state.update = u;
+  renderUpdateBanner(u);
+  const box = document.getElementById('updateBox');
+  if (box) box.replaceWith(updateSection());
+}
+
+function renderUpdateBanner(u: AppUpdate): void {
   const banner = byId('banner', HTMLDivElement);
-  if (u.phase !== 'available' && u.phase !== 'downloading' && u.phase !== 'ready') {
-    banner.classList.add('hidden');
-    return;
-  }
+  const show =
+    u.phase === 'downloading' || u.phase === 'ready' || (u.phase === 'available' && state.updateDismissed !== u.latest);
+  banner.classList.toggle('hidden', !show);
+  if (!show) return;
   banner.replaceChildren();
-  banner.classList.remove('hidden');
-  if (u.phase === 'downloading') {
-    banner.append(el('span', '', tr('appUpdateDownloading', { p: u.percent })));
+  if (u.phase === 'downloading' || u.phase === 'ready') {
+    banner.append(el('span', '', tr('appUpdateDownloading', { p: u.percent })), updateBar(u.percent));
     return;
   }
   banner.append(el('span', '', tr('appUpdateAvail', { v: u.latest })));
-  banner.append(button(tr('appUpdateInstall'), 'small', async () => result(await api.installAppUpdate())));
+  banner.append(button(u.hasInstaller ? tr('appUpdateInstall') : tr('appUpdateOpenPage'), 'small', installUpdate));
+  banner.append(button(tr('appUpdateWhatsNew'), 'ghost small', () => showTab('settings')));
+  banner.append(
+    button(tr('appUpdateLater'), 'ghost small', () => {
+      state.updateDismissed = u.latest;
+      renderUpdateBanner(u);
+    }),
+  );
   if (u.message) banner.append(el('span', 'muted', u.message));
+}
+
+function updateBar(percent: number): HTMLElement {
+  const bar = el('div', 'progress update-bar');
+  const fill = el('div');
+  fill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+  bar.append(fill);
+  return bar;
+}
+
+/** Stiahne a spustí inštalačku novej verzie (po potvrdení); bez inštalačky otvorí stránku vydania. */
+async function installUpdate(): Promise<void> {
+  const u = state.update;
+  if (!u || (u.phase !== 'available' && u.phase !== 'ready')) return;
+  if (!u.hasInstaller) {
+    await api.openUrl(u.url);
+    return;
+  }
+  if (!window.confirm(tr('appUpdateConfirm', { v: u.latest }))) return;
+  const r = await api.installAppUpdate();
+  if (!r.ok && /^https:\/\//i.test(r.message)) await api.openUrl(r.message);
+  else result(r);
+}
+
+function locale(): string {
+  return state.settings.lang === 'cs' ? 'cs-CZ' : 'sk-SK';
+}
+
+function formatDate(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(locale());
+}
+
+/** Sekcia „Aktualizácia programu“ v Nastaveniach. */
+function updateSection(): HTMLElement {
+  const box = el('div', 'update-box');
+  box.id = 'updateBox';
+  const u = state.update;
+  box.append(el('label', 'field', tr('appUpdateTitle')));
+  box.append(el('div', '', tr('appUpdateCurrent', { v: state.version })));
+
+  let note: HTMLElement | null = null;
+  if (u) {
+    switch (u.phase) {
+      case 'checking':
+        note = el('div', 'note small', tr('appUpdateChecking'));
+        break;
+      case 'current':
+        note = el('div', 'note small ok', tr('appUpdateUpToDate'));
+        break;
+      case 'available':
+        note = el('div', 'note small warn', tr('appUpdateAvail', { v: u.latest }));
+        break;
+      case 'downloading':
+      case 'ready':
+        note = el('div', 'note small', tr('appUpdateDownloading', { p: u.percent }));
+        note.append(updateBar(u.percent));
+        break;
+      case 'unpublished':
+        note = el('div', 'note small', tr('appUpdateUnpublished'));
+        break;
+      case 'error':
+        note = el('div', 'note small bad', tr('appUpdateError', { e: u.message }));
+        break;
+      case 'idle':
+        break;
+    }
+  }
+  if (note) box.append(note);
+  if (u && u.checkedAt > 0) {
+    box.append(el('div', 'muted', tr('appUpdateChecked', { t: new Date(u.checkedAt).toLocaleString(locale()) })));
+  }
+
+  const line = el('div', 'actions');
+  const check = button(tr('appUpdateCheck'), 'ghost', async () => {
+    renderUpdate(await api.checkAppUpdate());
+  });
+  check.disabled = u?.phase === 'checking' || u?.phase === 'downloading';
+  line.append(check);
+  if (u && (u.phase === 'available' || u.phase === 'ready')) {
+    line.append(button(u.hasInstaller ? tr('appUpdateInstall') : tr('appUpdateOpenPage'), '', installUpdate));
+  }
+  line.append(button(tr('appUpdateReleases'), 'ghost', () => api.openUrl(u?.url || `https://github.com/${REPO}/releases`)));
+  box.append(line);
+
+  if (u && u.notes && (u.phase === 'available' || u.phase === 'ready' || u.phase === 'downloading')) {
+    const date = u.published ? formatDate(u.published) : '';
+    box.append(el('div', 'title', tr('appUpdateNotes', { v: u.latest }) + (date ? ` (${date})` : '')));
+    const md = el('div', 'md update-notes');
+    renderMarkdown(md, u.notes, (url) => void api.openUrl(url), `https://github.com/${REPO}`);
+    box.append(md);
+  }
+  return box;
 }
 
 // ---------- štart ----------

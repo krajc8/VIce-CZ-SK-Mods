@@ -246,6 +246,12 @@ export interface AppUpdate {
   url: string;
   percent: number;
   message: string;
+  /** Dátum zverejnenia novej verzie (ISO) alebo ''. */
+  published: string;
+  /** Čas poslednej kontroly (ms od epochy), 0 = ešte nekontrolované. */
+  checkedAt: number;
+  /** Vydanie má inštalačku (inak sa dá len otvoriť stránka vydania). */
+  hasInstaller: boolean;
 }
 
 export interface AppInfo {

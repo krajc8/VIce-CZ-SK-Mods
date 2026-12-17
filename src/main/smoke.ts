@@ -182,6 +182,22 @@ export async function runSmoke(win: BrowserWindow, root: string): Promise<void> 
       await fs.writeFile(shot.replace(/\.png$/i, '-czech.png'), (await win.webContents.capturePage()).toPNG());
       log(`snímky: ${shot}`);
     }
+
+    // aktualizácia programu: kontrola z Nastavení (tlačidlo „Skontrolovať aktualizácie“)
+    await win.webContents.executeJavaScript("document.getElementById('drawer')?.classList.add('hidden'); document.getElementById('tabSettings')?.click(); true");
+    await new Promise((r) => setTimeout(r, 800));
+    await win.webContents.executeJavaScript(
+      "(() => { const b = Array.from(document.querySelectorAll('#updateBox button')).find((x) => /aktualiz/i.test(x.textContent ?? '')); b?.click(); return !!b; })()",
+    );
+    let upd = '';
+    for (let i = 0; i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const t: unknown = await win.webContents.executeJavaScript("(document.getElementById('updateBox')?.innerText ?? 'CHÝBA').replace(/\\s+/g, ' ')");
+      upd = String(t);
+      if (!/Kontrolujem|Kontroluji/.test(upd) && /skontrolované|zkontrolováno/i.test(upd)) break;
+    }
+    log(`aktualizácia programu: ${upd}`);
+    check(/Nainštalovaná verzia|Nainstalovaná verze/.test(upd) && /skontrolované|zkontrolováno/i.test(upd) && !/zlyhala|selhala/.test(upd), 'sekcia aktualizácie programu');
   } catch (e) {
     failures++;
     log(`FAIL výnimka: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
