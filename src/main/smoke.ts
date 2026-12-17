@@ -2,7 +2,7 @@ import { app, type BrowserWindow } from 'electron';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { knownPorts, loadCatalog } from './catalog';
-import { czechState, disableCzech, installCzech } from './czech';
+import { czechInfo, czechState, disableCzech, installCzech } from './czech';
 import { exists } from './fsutil';
 import { applyPlan, cancelPlan, isPlan, listInstalled, planInstall, uninstall } from './modinstall';
 import { scanPorts } from './ports';
@@ -92,7 +92,9 @@ export async function runSmoke(win: BrowserWindow, root: string): Promise<void> 
     }
 
     check((await czechState(pl)) === 'none', 'čeština v LarpCity: none');
-    const cz = await installCzech(pl, 'sk', 'smoke', () => undefined);
+    const ci = await czechInfo(true);
+    check(ci.available, `manifest češtiny: ${ci.version || '-'} (${exists(path.join(process.env['VICEMODS_CZECH_DIR'] ?? (app.isPackaged ? '' : path.join(app.getAppPath(), 'cestina-release')), 'cestina.json')) ? 'lokálny' : 'GitHub'}), chyba: ${ci.error || '-'}`);
+    const cz =await installCzech(pl, 'sk', 'smoke', () => undefined);
     check(cz.ok, `inštalácia češtiny: ${cz.message}`);
     check(exists(path.join(pl.modsDir, 'lt_hook.dll')) && exists(path.join(pl.dir, 'packs', 'lt_ui.bin')), 'súbory češtiny na mieste');
     check((await czechState(pl)) === 'current', 'čeština: current');
