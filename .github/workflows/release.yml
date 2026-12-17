@@ -1,0 +1,32 @@
+# Pri značke vX.Y.Z zostaví inštalačku pre Windows a priloží ju k vydaniu.
+# Program si novú verziu nájde sám (záložka s upozornením hore).
+name: Vydanie programu
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build:ts
+      - run: node --test test/*.test.mjs
+      - run: npx electron-builder --win nsis --publish never
+      - name: Priloženie inštalačky k vydaniu
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "VIce-CZ-SK Mods $GITHUB_REF_NAME" --notes "Inštalačka: VIce-CZ-SK-Mods-Setup-*.exe"
+          gh release upload "$GITHUB_REF_NAME" release/*.exe --clobber

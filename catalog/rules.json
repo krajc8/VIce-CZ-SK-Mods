@@ -1,0 +1,18 @@
+{
+  "about": "Pravidlá inštalácie modov pre VIce-CZ-SK Mods. kind: mods | plugins | scripts | root | tool | manual; asset: regex názvu súboru vo vydaní; subdir: podpriečinok cieľa; note_sk / note_cs: poznámka pre používateľa. Mody bez pravidla program rozpozná sám podľa obsahu balíka.",
+  "updated": "2026-12-17",
+  "mods": {
+    "vice-patch": { "kind": "mods", "note_sk": "Len pre VODKA.", "note_cs": "Jen pro VODKA." },
+    "vi-trainer": { "kind": "mods", "note_sk": "Menu sa otvára klávesom Insert asi 20 s po spustení hry.", "note_cs": "Menu se otevírá klávesou Insert asi 20 s po spuštění hry." },
+    "safeexit": { "kind": "mods" },
+    "ez-kerosene": { "kind": "mods", "note_sk": "Menu sa otvára klávesom F4.", "note_cs": "Menu se otevírá klávesou F4." },
+    "nativefirstperson": { "kind": "plugins", "note_sk": "Potrebuje loader VISE (priečinok plugins).", "note_cs": "Potřebuje loader VISE (složka plugins)." },
+    "openvault": { "kind": "plugins", "note_sk": "Potrebuje loader VISE (priečinok plugins).", "note_cs": "Potřebuje loader VISE (složka plugins)." },
+    "vimenu": { "kind": "plugins", "note_sk": "Potrebuje loader VISE alebo ViceASI (priečinok plugins).", "note_cs": "Potřebuje loader VISE nebo ViceASI (složka plugins)." },
+    "completionistvi": { "kind": "root", "note_sk": "Najprv nainštaluj VISE a hru raz spusti. Menu: F3.", "note_cs": "Nejdřív nainstaluj VISE a hru jednou spusť. Menu: F3." },
+    "vice-menu": { "kind": "root", "note_sk": "Potrebuje nainštalovaný Kerosene. Menu: F4.", "note_cs": "Potřebuje nainstalovaný Kerosene. Menu: F4." },
+    "grand-theft-menu-gtm": { "kind": "manual", "note_sk": "Mod má vlastný inštalátor GTM_PC_Installer.bat – spusti ho a vyber priečinok portu.", "note_cs": "Mod má vlastní instalátor GTM_PC_Installer.bat – spusť ho a vyber složku portu." },
+    "worldsmith-trainer-vi": { "kind": "manual", "note_sk": "Mod má vlastný inštalátor Install.cmd. Pred inštaláciou si zálohuj uloženia.", "note_cs": "Mod má vlastní instalátor Install.cmd. Před instalací si zálohuj uložené hry." },
+    "yt-playlist-radio-vodka-edition": { "kind": "manual", "note_sk": "Potrebuje pôvodný YT Playlist Radio a skript instalar-en-vodka.bat.", "note_cs": "Potřebuje původní YT Playlist Radio a skript instalar-en-vodka.bat." }
+  }
+}

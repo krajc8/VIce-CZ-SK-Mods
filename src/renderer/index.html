@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="sk">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; connect-src 'none'" />
+  <title>VIce-CZ-SK Mods</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo">VI</span><span id="appTitle">VIce-CZ-SK Mods</span></div>
+    <nav class="tabs">
+      <button class="tab active" data-tab="mods" id="tabMods"></button>
+      <button class="tab" data-tab="czech" id="tabCzech"></button>
+      <button class="tab" data-tab="settings" id="tabSettings"></button>
+    </nav>
+    <div class="top-right">
+      <label class="port-pick"><span id="portLabel"></span><select id="portSelect"></select></label>
+      <select id="langSelect" title="SK / CZ">
+        <option value="sk">SK</option>
+        <option value="cs">CZ</option>
+      </select>
+    </div>
+  </header>
+
+  <div id="banner" class="banner hidden"></div>
+
+  <main>
+    <section id="view-mods" class="view">
+      <div class="toolbar">
+        <input id="search" type="search" />
+        <select id="compatFilter"></select>
+        <select id="sort"></select>
+        <label class="chk"><input type="checkbox" id="onlyInstalled" /><span id="onlyInstalledLabel"></span></label>
+        <span class="spacer"></span>
+        <span id="modsCount" class="muted"></span>
+        <button id="refresh" class="btn ghost"></button>
+      </div>
+      <div id="catChips" class="chips"></div>
+      <div id="legend" class="legend"></div>
+      <div id="catalogError" class="note warn hidden"></div>
+      <div id="modGrid" class="grid"></div>
+    </section>
+
+    <section id="view-czech" class="view hidden">
+      <div class="card czech-card">
+        <h2 id="czechTitle"></h2>
+        <p id="czechIntro" class="muted"></p>
+        <div id="czechInfo"></div>
+        <label class="chk"><input type="checkbox" id="czechAuto" /><span id="czechAutoLabel"></span></label>
+      </div>
+      <div id="czechPorts" class="list"></div>
+    </section>
+
+    <section id="view-settings" class="view hidden">
+      <div id="settingsBox" class="card settings"></div>
+    </section>
+  </main>
+
+  <div id="drawer" class="drawer hidden">
+    <div class="drawer-panel" id="drawerPanel"></div>
+  </div>
+
+  <div id="modal" class="modal hidden">
+    <div class="modal-panel" id="modalPanel"></div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <footer id="footer" class="footer"></footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

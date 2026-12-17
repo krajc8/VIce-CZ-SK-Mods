@@ -1,0 +1,32 @@
+# Raz denne preloží popisy nových a zmenených modov z PortWatch do SK/CZ a obnoví offline kópiu katalógu.
+# Program si preklady sťahuje z catalog/translations.json v tejto vetve (bez novej verzie programu).
+name: Preklad katalógu modov
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  translate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Preklad (Gemini, pri výpadku Google Translate)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TRANSLATE_CONCURRENCY: '2'
+        run: node scripts/translate-catalog.mjs
+      - name: Uloženie zmien
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add catalog
+          git diff --cached --quiet || git commit -m "Katalóg: preklady a offline kópia ($(date -u +%Y-%m-%d))"
+          git push

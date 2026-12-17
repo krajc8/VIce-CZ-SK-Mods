@@ -1,0 +1,7 @@
+node_modules/
+dist/
+release/
+cestina-release/
+*.log
+smoke-shots/
+.github-token

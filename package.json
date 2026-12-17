@@ -1,0 +1,68 @@
+{
+  "name": "vice-cz-sk-mods",
+  "productName": "VIce-CZ-SK Mods",
+  "version": "0.1.0",
+  "description": "Správca modov pre GTA VI: katalóg PortWatch s popismi v slovenčine a češtine, automatická inštalácia modov a čeština s aktualizáciami.",
+  "author": "krajc8",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/krajc8/VIce-CZ-SK-Mods"
+  },
+  "main": "dist/main/main.js",
+  "scripts": {
+    "build:ts": "tsc -p tsconfig.main.json && tsc -p tsconfig.renderer.json && node scripts/copy-static.mjs",
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "test": "npm run build:ts && node --test test/*.test.mjs",
+    "translate": "node scripts/translate-catalog.mjs",
+    "cestina": "node scripts/pack-cestina.mjs",
+    "cestina:publish": "node scripts/pack-cestina.mjs --publish",
+    "start": "npm run build:ts && electron .",
+    "dist": "npm run build:ts && electron-builder --win nsis",
+    "smoke": "npm run build:ts && node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.2"
+  },
+  "build": {
+    "appId": "sk.krajc8.vicemods",
+    "productName": "VIce-CZ-SK Mods",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "catalog",
+        "to": "catalog"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "VIce-CZ-SK Mods",
+      "multiLanguageInstaller": true,
+      "installerLanguages": [
+        "sk_SK",
+        "cs_CZ"
+      ],
+      "displayLanguageSelector": true,
+      "artifactName": "VIce-CZ-SK-Mods-Setup-${version}.${ext}"
+    }
+  }
+}
