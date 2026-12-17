@@ -89,6 +89,10 @@ const samePort = (a: string, b: string): boolean => a.toLowerCase() === b.toLowe
 export async function gameRunning(port: PortInfo | null): Promise<boolean> {
   const procs = await runningProcesses();
   if (procs.has('game_scarlett_master.exe')) return true;
+  // ktorýkoľvek známy port (nielen vybraný) – hra beží aj z iného priečinka
+  for (const name of procs) {
+    if (/^(larp|vodka|vodka-rdna|victory[\w-]*|nvictory[\w-]*)\.exe$/.test(name)) return true;
+  }
   return port?.exe ? procs.has(path.basename(port.exe).toLowerCase()) : false;
 }
 
