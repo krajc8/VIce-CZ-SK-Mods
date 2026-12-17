@@ -9,6 +9,11 @@ export function familyOf(key: string, name: string, repo: string): PortFamily {
   return 'generic';
 }
 
+/** Hlásenia sa berú ako „funguje“, keď je kladných aspoň 3/4 (napr. 27 z 28 áno, 1 z 2 nie). */
+export function mostlyWorks(yes: number, n: number): boolean {
+  return n > 0 && yes * 4 >= n * 3;
+}
+
 export interface PortLike {
   buildKey: string;
   family: PortFamily;
@@ -16,9 +21,10 @@ export interface PortLike {
 
 /**
  * Kompatibilita modu s portom podľa hlásení z PortWatch:
- * - verified: aspoň jedno kladné hlásenie priamo na tomto porte,
+ * - verified: na tomto porte hlási „funguje“ aspoň 3/4 ľudí,
+ * - mixed: na tomto porte sú kladné aj záporné hlásenia (menej ako 3/4 kladných),
  * - failed: na tomto porte sú len záporné hlásenia,
- * - related: kladné hlásenie na porte rovnakej rodiny, alebo port/rodina je uvedená vo vydaní modu,
+ * - related: prevažne kladné hlásenia na porte rovnakej rodiny, alebo port/rodina je uvedená vo vydaní modu,
  * - unknown: nič z toho.
  */
 export function compatOf(mod: CatalogMod, port: PortLike | null, ports: readonly PortRef[]): Compat {
@@ -26,8 +32,12 @@ export function compatOf(mod: CatalogMod, port: PortLike | null, ports: readonly
   const key = port.buildKey.toLowerCase();
   if (key) {
     const own = mod.works.filter((w) => w.build.toLowerCase() === key);
-    if (own.some((w) => w.yes > 0)) return 'verified';
-    if (own.some((w) => w.n > 0)) return 'failed';
+    const yes = own.reduce((a, w) => a + w.yes, 0);
+    const n = own.reduce((a, w) => a + Math.max(w.n, w.yes), 0);
+    if (n > 0) {
+      if (mostlyWorks(yes, n)) return 'verified';
+      return yes > 0 ? 'mixed' : 'failed';
+    }
   }
   if (port.family === 'generic') {
     return key && (mod.release?.ports ?? []).some((p) => p.toLowerCase() === key) ? 'related' : 'unknown';
@@ -36,7 +46,7 @@ export function compatOf(mod: CatalogMod, port: PortLike | null, ports: readonly
     const p = ports.find((x) => x.key === build);
     return p ? p.family : familyOf(build, '', '');
   };
-  if (mod.works.some((w) => w.yes > 0 && famOf(w.build) === port.family)) return 'related';
+  if (mod.works.some((w) => mostlyWorks(w.yes, Math.max(w.n, w.yes)) && famOf(w.build) === port.family)) return 'related';
   if ((mod.release?.ports ?? []).some((p) => p.toLowerCase() === key || famOf(p.toLowerCase()) === port.family)) return 'related';
   return 'unknown';
 }

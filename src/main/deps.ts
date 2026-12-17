@@ -89,7 +89,7 @@ async function importsOf(file: string): Promise<string[] | null> {
 
 /** Najlepší mod z kandidátov pre daný port (overený > príbuzný > neoverený; nefunkčný a bez vydania sa preskočí). */
 function pickProvider(candidates: readonly string[], mods: readonly CatalogMod[], port: PortInfo, ports: readonly PortRef[]): CatalogMod | null {
-  const rank = { verified: 0, related: 1, unknown: 2, failed: 9 } as const;
+  const rank = { verified: 0, related: 1, unknown: 2, mixed: 3, failed: 9 } as const;
   let best: CatalogMod | null = null;
   let bestRank = 9;
   for (const id of candidates) {

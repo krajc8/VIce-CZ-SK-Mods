@@ -134,6 +134,7 @@ main { flex: 1; overflow: auto; padding: 16px 18px 40px; }
 .pchip { font-size: 11.5px; padding: 1px 8px; border-radius: 6px; border: 1px solid transparent; white-space: nowrap; background: rgba(255, 255, 255, 0.07); color: var(--muted); }
 .pchip.verified { background: rgba(62, 232, 161, 0.13); color: var(--ok); }
 .pchip.related { background: rgba(255, 181, 71, 0.13); color: var(--warn); }
+.pchip.mixed { background: rgba(255, 140, 60, 0.15); color: #ff9a4d; }
 .pchip.failed { background: rgba(255, 84, 112, 0.14); color: var(--bad); }
 .port-strip .pchip:not(.active) { opacity: 0.7; }
 .pchip.active { border-color: currentColor; font-weight: 700; opacity: 1; }
@@ -150,11 +151,13 @@ main { flex: 1; overflow: auto; padding: 16px 18px 40px; }
 .pbadge { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: rgba(255, 255, 255, 0.08); color: var(--muted); }
 .pbadge.verified { background: rgba(62, 232, 161, 0.18); color: var(--ok); }
 .pbadge.related { background: rgba(255, 181, 71, 0.18); color: var(--warn); }
+.pbadge.mixed { background: rgba(255, 140, 60, 0.2); color: #ff9a4d; }
 .pbadge.failed { background: rgba(255, 84, 112, 0.2); color: var(--bad); }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .tag { font-size: 11.5px; padding: 1px 8px; border-radius: 99px; background: rgba(255, 255, 255, 0.07); color: var(--muted); }
 .tag.verified { background: rgba(62, 232, 161, 0.14); color: var(--ok); }
 .tag.related { background: rgba(255, 181, 71, 0.14); color: var(--warn); }
+.tag.mixed { background: rgba(255, 140, 60, 0.15); color: #ff9a4d; }
 .tag.failed { background: rgba(255, 84, 112, 0.15); color: var(--bad); }
 .tag.installed { background: rgba(45, 226, 230, 0.14); color: var(--teal); }
 .tag.update { background: rgba(255, 62, 154, 0.18); color: var(--pink); }

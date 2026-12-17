@@ -51,7 +51,7 @@ function catStyle(c: string): { icon: string; color: string } {
   return CATEGORY_STYLE[c] ?? { icon: '📦', color: '#9c8fab' };
 }
 
-const COMPAT_ICON: Readonly<Record<Compat, string>> = { verified: '✓', related: '≈', failed: '✗', unknown: '?' };
+const COMPAT_ICON: Readonly<Record<Compat, string>> = { verified: '✓', mixed: '±', related: '≈', failed: '✗', unknown: '?' };
 
 interface State {
   settings: Settings;
@@ -379,7 +379,7 @@ function renderFilterSelects(): void {
   so.value = state.sort;
   const legend = byId('legend', HTMLDivElement);
   legend.replaceChildren(el('span', 'muted', tr('legendTitle')));
-  for (const c of ['verified', 'related', 'failed', 'unknown'] as const) {
+  for (const c of ['verified', 'mixed', 'related', 'failed', 'unknown'] as const) {
     legend.append(el('span', `pchip ${c}`, `${COMPAT_ICON[c]} ${tr(`compatShort_${c}`)}`));
   }
   legend.append(el('span', 'pchip active legend-active', tr('legendActive')));

@@ -93,6 +93,11 @@ test('rodina portu a kompatibilita', () => {
   assert.equal(compatOf(mod, { buildKey: 'cnf', family: 'larp' }, ports), 'unknown');
   const bad = { works: [{ build: 'cnf', name: 'LarpCity', yes: 0, n: 2 }], release: null };
   assert.equal(compatOf(bad, { buildKey: 'cnf', family: 'larp' }, ports), 'failed');
+  const half = { works: [{ build: 'cnf', name: 'LarpCity', yes: 1, n: 2 }], release: null };
+  assert.equal(compatOf(half, { buildKey: 'cnf', family: 'larp' }, ports), 'mixed');
+  assert.equal(compatOf(half, { buildKey: 'larp-x', family: 'larp' }, ports), 'unknown');
+  const most = { works: [{ build: 'cnf', name: 'LarpCity', yes: 27, n: 28 }], release: null };
+  assert.equal(compatOf(most, { buildKey: 'cnf', family: 'larp' }, ports), 'verified');
   assert.ok(compareVersions('v1.10.0', 'v1.9.9') > 0);
   assert.equal(compareVersions('1.0', 'v1.0.0'), 0);
 });

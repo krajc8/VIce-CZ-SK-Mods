@@ -81,7 +81,7 @@ export interface ModRelease {
   sha256: string;
 }
 
-export type Compat = 'verified' | 'related' | 'failed' | 'unknown';
+export type Compat = 'verified' | 'mixed' | 'related' | 'failed' | 'unknown';
 
 export interface CatalogMod {
   id: string;

@@ -257,6 +257,7 @@ export async function planInstall(
   const warnings: string[] = [];
   const compat = compatOf(mod, port, ports);
   if (compat === 'failed') warnings.push(t(L, 'warnFailed'));
+  else if (compat === 'mixed') warnings.push(t(L, 'warnMixed'));
   else if (compat === 'unknown' && c.kind !== 'tool') warnings.push(t(L, 'warnUnknownCompat'));
   if (c.files.some((f) => /\.exe$/i.test(f))) warnings.push(t(L, 'warnExe'));
   if (mod.rule?.note) warnings.push(t(L, 'warnRule', { note: mod.rule.note }));
