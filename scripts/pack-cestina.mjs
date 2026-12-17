@@ -37,7 +37,9 @@ const code = [
   "a=LarPack.load(P('czpack/cz-original.bin')).texts",
   "b=LarPack.load(P('czpack/lt_ui.bin')).texts",
   "s=json.load(open('czpack/cz-gemini.json',encoding='utf-8'))",
-  'print(json.dumps({"total":len(b),"fixed":sum(1 for k,v in b.items() if a.get(k)!=v),"checked":len(s)}))',
+  'f={k for k,v in b.items() if a.get(k)!=v}',
+  "c={int(k,16) for k in s if k.startswith('0x')}&set(b)",
+  'print(json.dumps({"total":len(b),"fixed":len(f),"checked":len(f|c)}))',
 ].join('\n');
 const stats = JSON.parse(execFileSync(py, ['-X', 'utf8', '-c', code], { cwd: tool, encoding: 'utf8' }).trim());
 
@@ -60,7 +62,8 @@ console.log('čeština pripravená v cestina-release:', manifest);
 
 if (process.argv.includes('--publish')) {
   const pct = ((stats.fixed / stats.total) * 100).toFixed(1);
-  const notes = `Čeština ${version}: ručne opravených ${stats.fixed} z ${stats.total} textov (${pct} %).\nInštaluje sa programom VIce-CZ-SK Mods (záložka Čeština).`;
+  const donePct = ((stats.checked / stats.total) * 100).toFixed(1);
+  const notes = `Čeština ${version}: hotovo (opravené + skontrolované) ${stats.checked} z ${stats.total} textov (${donePct} %), z toho ručne opravených ${stats.fixed} (${pct} %).\nInštaluje sa programom VIce-CZ-SK Mods (záložka Čeština).`;
   const token = readToken();
   if (!token) throw new Error('Chýba GitHub token: nastav $env:GH_TOKEN, ulož ho do mods-manager\\.github-token alebo sa prihlás v Gite (git credential).');
   const api = async (method, url, body, type) => {

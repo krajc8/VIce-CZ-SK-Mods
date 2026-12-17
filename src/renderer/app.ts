@@ -605,6 +605,41 @@ async function loadCzech(force: boolean): Promise<void> {
   renderCzech();
 }
 
+/** Ukazovateľ postupu opravy: ručne opravené + skontrolované bez zmeny = hotovo, zvyšok strojový preklad. */
+function czechProgress(total: number, fixedRaw: number, checkedRaw: number): HTMLElement {
+  const fixed = Math.min(Math.max(fixedRaw, 0), total);
+  // checkedKeys = všetky skontrolované texty (opravené sú ich podmnožina)
+  const done = Math.min(Math.max(checkedRaw, fixed), total);
+  const checkedOnly = done - fixed;
+  const nf = new Intl.NumberFormat(state.settings.lang === 'cs' ? 'cs-CZ' : 'sk-SK');
+  const pctNum = (n: number): number => (n / total) * 100;
+  const pct = (n: number): string => pctNum(n).toFixed(1).replace('.', ',');
+  const box = el('div', 'czprog');
+  const head = el('div', 'czprog-head');
+  head.append(el('span', '', tr('czechProgressDone', { d: nf.format(done), t: nf.format(total) })), el('strong', 'czprog-pct', `${pct(done)} %`));
+  const bar = el('div', 'czprog-bar');
+  const segFixed = el('div', 'seg fixed');
+  segFixed.style.width = `${pctNum(fixed)}%`;
+  segFixed.title = `${tr('czechLegendFixed', { f: nf.format(fixed) })} (${pct(fixed)} %)`;
+  const segChecked = el('div', 'seg checked');
+  segChecked.style.width = `${pctNum(checkedOnly)}%`;
+  segChecked.title = `${tr('czechLegendChecked', { c: nf.format(checkedOnly) })} (${pct(checkedOnly)} %)`;
+  bar.append(segFixed, segChecked);
+  const legend = el('div', 'czprog-legend');
+  const item = (cls: string, text: string): HTMLElement => {
+    const i = el('span', 'item');
+    i.append(el('i', `dot ${cls}`), document.createTextNode(text));
+    return i;
+  };
+  legend.append(
+    item('fixed', `${tr('czechLegendFixed', { f: nf.format(fixed) })} (${pct(fixed)} %)`),
+    item('checked', `${tr('czechLegendChecked', { c: nf.format(checkedOnly) })} (${pct(checkedOnly)} %)`),
+    item('rest', `${tr('czechLegendRest', { r: nf.format(total - done) })}`),
+  );
+  box.append(head, bar, legend);
+  return box;
+}
+
 function renderCzech(): void {
   byId('czechTitle', HTMLHeadingElement).textContent = tr('czechTitle');
   byId('czechIntro', HTMLParagraphElement).textContent = tr('czechIntro');
@@ -617,11 +652,7 @@ function renderCzech(): void {
   else if (!c.available) info.append(el('div', 'note warn', tr('czechNotPublished')));
   else {
     info.append(el('div', '', tr('czechVersion', { v: c.version, d: fmtDate(c.date) })));
-    if (c.totalTexts > 0) {
-      const pct = ((c.fixedTexts / c.totalTexts) * 100).toFixed(1).replace('.', ',');
-      const nf = new Intl.NumberFormat(state.settings.lang === 'cs' ? 'cs-CZ' : 'sk-SK');
-      info.append(el('div', 'muted', tr('czechStats', { f: nf.format(c.fixedTexts), t: nf.format(c.totalTexts), p: pct })));
-    }
+    if (c.totalTexts > 0) info.append(czechProgress(c.totalTexts, c.fixedTexts, c.checkedKeys));
   }
   const list = byId('czechPorts', HTMLDivElement);
   list.replaceChildren();

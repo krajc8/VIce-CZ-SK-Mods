@@ -123,6 +123,12 @@ export async function runSmoke(win: BrowserWindow, root: string): Promise<void> 
         "document.getElementById('drawer')?.classList.add('hidden'); document.getElementById('tabCzech')?.click(); document.querySelector('.tab.active')?.id + ' / ' + document.getElementById('view-czech')?.className",
       );
       log(`záložka po kliknutí: ${String(tabState)}`);
+      await new Promise((r) => setTimeout(r, 1500));
+      const prog: unknown = await win.webContents.executeJavaScript(
+        "(() => { const p = document.querySelector('.czprog'); if (!p) return 'CHÝBA'; const w = Array.from(p.querySelectorAll('.seg')).map((s) => s.style.width).join(' + '); return p.innerText.replace(/\\s+/g, ' ') + ' ; úseky: ' + w; })()",
+      );
+      log(`postup češtiny: ${String(prog)}`);
+      check(typeof prog === 'string' && !prog.startsWith('CHÝBA'), 'ukazovateľ postupu češtiny');
       await new Promise((r) => setTimeout(r, 2500));
       win.webContents.invalidate();
       await new Promise((r) => setTimeout(r, 500));
